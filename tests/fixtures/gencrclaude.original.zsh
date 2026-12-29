@@ -1,5 +1,5 @@
 # The original Claude-only review function (dotfiles/zsh/codereview.zsh at main 2b045f7, where it was named
-# gencrnew), renamed gencrclaude. The reference gencrclaude must keep matching; see tests/test_gencrclaude.sh.
+# gencrnew), renamed gencrclaude, plus the output format rule added in bbe9733. The reference gencrclaude must keep matching; see tests/test_gencrclaude.sh.
 
 gencrclaude() {
   if [ -z "$1" ]; then
@@ -74,6 +74,16 @@ Strict scope rule:
 - If the file list looks unexpectedly large, verify the commits with:
 
   git log --oneline --first-parent --no-merges 'origin/${base_branch}'..HEAD
+
+Output format rule:
+- DO NOT USE MARKDOWN TABLES or box-drawing tables anywhere: not in the report file, and not in your chat replies or summaries.
+- Report findings as bullet lists. Reports get pasted into GitHub comments, which are too narrow to show tables well.
+- Start each finding with its ID and a short title, then put details in nested bullets, for example:
+  - **B-1 Cycle test passes even with the fix undone**
+    - File: path/to/file.ts:42
+    - Problem: ...
+    - Fix: ...
+- Use the same bullet format for comparisons such as prior findings vs. how they were fixed.
 EOF
 )"
 

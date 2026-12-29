@@ -1,3 +1,72 @@
+# Offers to post a finished gencrclaude report as a comment on the open pull request of the current branch.
+# Usage: _gencrclaude_post_report <report> <branch> <reviewed-commit>
+# Returns 1 only when a confirmed post fails; anything that cannot be posted is explained and skipped.
+_gencrclaude_post_report() {
+  emulate -L zsh
+  local report="$1" branch="$2" commit="$3"
+
+  if [[ ! -s "$report" ]]; then
+    echo "No report at $report; nothing to post."
+    return 0
+  fi
+  echo "Report: $report"
+
+  if ! command -v gh >/dev/null 2>&1; then
+    echo "GitHub CLI (gh) not found; the report was not posted."
+    return 0
+  fi
+  if [[ "$(git rev-parse --abbrev-ref HEAD 2>/dev/null)" != "$branch" ]]; then
+    echo "The checked-out branch is no longer $branch; the report was not posted."
+    return 0
+  fi
+
+  local pr
+  if ! pr="$(gh pr view --json number,state,headRefOid,url --jq '[.number, .state, .headRefOid, .url] | join(" ")')"; then
+    echo "Could not find a pull request for $branch; the report was not posted."
+    return 0
+  fi
+  local number state head url
+  read -r number state head url <<< "$pr"
+  if [[ "$state" != OPEN ]]; then
+    echo "PR #$number is not open; the report was not posted."
+    return 0
+  fi
+
+  # Break @names with a zero-width space so the report never notifies a GitHub user, and show HTML comments as text.
+  local text body
+  text="$(LC_ALL=C sed -e $'s/@\\([A-Za-z0-9-]\\)/@\xe2\x80\x8b\\1/g' -e 's/<!--/\&lt;!--/g' "$report")" || return 1
+  body="**Claude code review** of commit ${commit}
+
+<details>
+<summary>${report:t}</summary>
+
+${text}
+
+</details>"
+
+  # GitHub rejects comments over 65536 characters. Never post a shortened report.
+  if (( ${#body} > 65000 )); then
+    echo "The report is too long for a GitHub comment. Drag the file into the PR to attach it: $url"
+    return 0
+  fi
+
+  if [[ "$head" != "$commit" ]]; then
+    echo "Note: the review covered ${commit[1,7]}, but PR #$number is at ${head[1,7]}."
+  fi
+  local answer=""
+  echo -n "Post this report to PR #$number ($url)? [y/N] "
+  read -r answer
+  if [[ "$answer" != (y|Y|yes|Yes|YES) ]]; then
+    echo "Not posted."
+    return 0
+  fi
+
+  if ! print -r -- "$body" | gh pr comment "$url" --body-file -; then
+    echo "Error: the report could not be posted to $url"
+    return 1
+  fi
+}
+
 
 gencrclaude() {
   if [ -z "$1" ]; then
@@ -29,6 +98,11 @@ gencrclaude() {
   local base_branch="${CODEREVIEW_BASE_BRANCH:-staging}"
 
   mkdir -p "$HOME/Documents/CodeReview/$dev"
+
+  # the same path the prompt gives Claude, and the commit it reviews
+  local report="$HOME/Documents/CodeReview/$dev/code-review-${dev}-${safe_branch}-${timestamp}.md"
+  local commit
+  commit="$(git rev-parse HEAD)"
 
   local prompt
   prompt="$(cat <<EOF
@@ -86,4 +160,8 @@ EOF
 )"
 
   claude "$prompt"
+  local claude_status=$?
+
+  _gencrclaude_post_report "$report" "$raw_branch" "$commit" || return 1
+  return $claude_status
 }

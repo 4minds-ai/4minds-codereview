@@ -9,9 +9,10 @@ AI-assisted code review using Claude Code. Generates structured, checklist-drive
 - [Codex CLI](https://developers.openai.com/codex/cli) for Codex or adversarial reviews (`codex --version`)
 - bash (macOS's bash 3.2 works) and python3 3.8 or newer (standard library only) for headless reviews
 - zsh (standard on macOS) for the `gencrclaude` shell function
+- [GitHub CLI](https://cli.github.com) (`gh`), authenticated, for posting `gencrclaude` reports to pull requests (optional)
 
 `gencr` runs the same way on macOS and Linux. It uses the CLIs' existing authentication (for example Amazon Bedrock
-configured in `~/.claude/settings.json` and `~/.codex/config.toml`); it never needs GitHub credentials locally.
+configured in `~/.claude/settings.json` and `~/.codex/config.toml`); `gencr` never needs GitHub credentials locally.
 
 ## Setup
 
@@ -98,6 +99,14 @@ standard input) and is never asked without a terminal or with `--print`.
 
 `gencrclaude <dev-username>` (from `dotfiles/zsh/codereview.zsh`) is the original Claude-only review: it opens an
 interactive Claude session with the original prompt and old report format, and never runs Codex or `bin/gencr`.
+
+When you exit the Claude session, it offers to post the report to the branch's open pull request:
+
+- Nothing is posted unless you answer `y`. Without a report or an open pull request, it says so and stops.
+- The report becomes one PR comment in a collapsible section, posted from your `gh` account. `@names` are broken up so
+  nobody is notified. The saved report is not changed.
+- GitHub CLI cannot attach Markdown files to pull requests. If a report is too long for a comment, `gencrclaude` prints
+  the file path and the PR link so you can drag the file in.
 
 ### Options
 
