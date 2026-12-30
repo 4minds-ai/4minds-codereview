@@ -1,5 +1,5 @@
 # The original Claude-only review function (dotfiles/zsh/codereview.zsh at main 2b045f7, where it was named
-# gencrnew), renamed gencrclaude, plus the output format rule added in bbe9733. The reference gencrclaude must keep matching; see tests/test_gencrclaude.sh.
+# gencrnew), renamed gencrclaude, plus the output format rule added in bbe9733 and the pull request review rule. The reference gencrclaude must keep matching; see tests/test_gencrclaude.sh.
 
 gencrclaude() {
   if [ -z "$1" ]; then
@@ -84,6 +84,13 @@ Output format rule:
     - Problem: ...
     - Fix: ...
 - Use the same bullet format for comparisons such as prior findings vs. how they were fixed.
+
+Pull request review rule:
+- The top of the report is used to submit the GitHub review. Right after the title, write exactly one of these lines:
+  - **Verdict:** ✅ APPROVE
+  - **Verdict:** ❌ REQUEST CHANGES
+- Then write a "## Synopsis" section: at most 5 short bullets that a PR author can read on their own. Cover what decided the verdict, each open blocker by ID, and any condition on the approval.
+- If the verdict is repeated later in the report, it must be the same.
 EOF
 )"
 

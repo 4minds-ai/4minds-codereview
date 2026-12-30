@@ -1,6 +1,37 @@
-# Offers to post a finished gencrclaude report as a comment on the open pull request of the current branch.
+# Prints a report's verdict, "approve" or "request-changes"; prints nothing if it has none or contradicts itself.
+# Only lines that begin with the verdict count, so a mention of an earlier round's verdict is ignored.
+_gencrclaude_verdict() {
+  emulate -L zsh
+  local found
+  found="$(LC_ALL=C sed -E -e 's/[*_`#]//g' -e 's/^[[:space:]>-]+//' "$1" |
+    LC_ALL=C grep -Eio '^((final |overall )?verdict:?[[:space:]]*(✅|❌)?|✅|❌)[[:space:]]*(approve|request changes)' |
+    LC_ALL=C grep -Eio '(approve|request changes)$' | LC_ALL=C tr 'A-Z ' 'a-z-' | sort -u)"
+  [[ "$found" == (approve|request-changes) ]] && print -r -- "$found"
+  return 0
+}
+
+# Prints the brief part of a report (standard input): its Synopsis section, or its Summary if it has no Synopsis.
+_gencrclaude_synopsis() {
+  LC_ALL=C awk '
+    /^```/ { fenced = !fenced }
+    !fenced && /^#+ / {
+      match($0, /^#+/); level = RLENGTH
+      name = tolower($0); gsub(/[^a-z]/, "", name)
+      if (section == "" || level <= depth) {
+        section = (name == "synopsis" || name == "summary") ? name : ""
+        depth = level
+        if (section != "") next
+      }
+    }
+    section != "" { text[section] = text[section] $0 "\n" }
+    END { printf "%s", (text["synopsis"] ~ /[^ \t\n]/) ? text["synopsis"] : text["summary"] }
+  '
+}
+
+# Offers to submit a finished gencrclaude report as a review of the open pull request of the current branch: Approve or
+# Request changes, following the report's verdict, with the synopsis on top and the full report collapsed below it.
 # Usage: _gencrclaude_post_report <report> <branch> <reviewed-commit>
-# Returns 1 only when a confirmed post fails; anything that cannot be posted is explained and skipped.
+# Returns 1 only when a confirmed review fails; anything that cannot be posted is explained and skipped.
 _gencrclaude_post_report() {
   emulate -L zsh
   local report="$1" branch="$2" commit="$3"
@@ -21,50 +52,95 @@ _gencrclaude_post_report() {
   fi
 
   local pr
-  if ! pr="$(gh pr view --json number,state,headRefOid,url --jq '[.number, .state, .headRefOid, .url] | join(" ")')"; then
+  if ! pr="$(gh pr view --json number,state,headRefOid,url,author --jq '[.number, .state, .headRefOid, .url, .author.login] | join(" ")')"; then
     echo "Could not find a pull request for $branch; the report was not posted."
     return 0
   fi
-  local number state head url
-  read -r number state head url <<< "$pr"
+  local number state head url author
+  read -r number state head url author <<< "$pr"
   if [[ "$state" != OPEN ]]; then
     echo "PR #$number is not open; the report was not posted."
     return 0
   fi
 
   # Break @names with a zero-width space so the report never notifies a GitHub user, and show HTML comments as text.
-  local text body
+  local text synopsis
   text="$(LC_ALL=C sed -e $'s/@\\([A-Za-z0-9-]\\)/@\xe2\x80\x8b\\1/g' -e 's/<!--/\&lt;!--/g' "$report")" || return 1
-  body="**Claude code review** of commit ${commit}
+  synopsis="$(print -r -- "$text" | _gencrclaude_synopsis)"
+
+  local verdict event label
+  verdict="$(_gencrclaude_verdict "$report")"
+  case "$verdict" in
+    approve) event=approve label="✅ APPROVE" ;;
+    request-changes) event=request-changes label="❌ REQUEST CHANGES" ;;
+    *) event=comment label="none found" ;;
+  esac
+
+  local intro="**Claude code review** of commit ${commit}
+
+**Verdict:** ${label}"
+  [[ -z "$synopsis" ]] || intro+="
+
+${synopsis}"
+  local body="${intro}
 
 <details>
-<summary>${report:t}</summary>
+<summary>Full report: ${report:t}</summary>
 
 ${text}
 
 </details>"
 
-  # GitHub rejects comments over 65536 characters. Never post a shortened report.
+  # GitHub rejects reviews over 65536 characters. Never post a cut-off report: submit the synopsis alone.
+  local too_long=""
   if (( ${#body} > 65000 )); then
-    echo "The report is too long for a GitHub comment. Drag the file into the PR to attach it: $url"
-    return 0
+    too_long=1
+    body="${intro}
+
+The full report is too long for a GitHub review."
+    if (( ${#body} > 65000 )); then
+      echo "The report is too long for a GitHub review. Drag the file into the PR to attach it: $url"
+      return 0
+    fi
   fi
 
+  echo
+  print -r -- "$intro"
+  echo
+  if [[ "$event" == comment ]]; then
+    echo "Note: the report has no clear verdict, so this can only be a comment."
+  elif [[ -n "$author" && "$author" == "$(gh api user --jq .login 2>/dev/null)" ]]; then
+    echo "Note: GitHub does not let you approve or request changes on your own PR, so this can only be a comment."
+    event=comment
+  fi
   if [[ "$head" != "$commit" ]]; then
     echo "Note: the review covered ${commit[1,7]}, but PR #$number is at ${head[1,7]}."
+    if [[ "$event" == approve ]]; then
+      echo "Commits that were not reviewed are never approved, so this can only be a comment."
+      event=comment
+    fi
   fi
-  local answer=""
-  echo -n "Post this report to PR #$number ($url)? [y/N] "
-  read -r answer
-  if [[ "$answer" != (y|Y|yes|Yes|YES) ]]; then
-    echo "Not posted."
-    return 0
-  fi
+  [[ -z "$too_long" ]] || echo "Note: the full report is too long for a GitHub review; only the synopsis is submitted."
 
-  if ! print -r -- "$body" | gh pr comment "$url" --body-file -; then
-    echo "Error: the report could not be posted to $url"
+  local answer=""
+  if [[ "$event" == comment ]]; then
+    echo -n "Submit this review to PR #$number ($url) as COMMENT? [y/N] "
+  else
+    echo -n "Submit this review to PR #$number ($url) as ${(U)event/-/ }? [y/N, c = comment only] "
+  fi
+  read -r answer
+  case "$answer" in
+    y|Y|yes|Yes|YES) ;;
+    c|C) event=comment ;;
+    *) echo "Not posted."; return 0 ;;
+  esac
+
+  if ! print -r -- "$body" | gh pr review "$url" "--$event" --body-file -; then
+    echo "Error: the review could not be submitted to $url"
     return 1
   fi
+  [[ -z "$too_long" ]] || echo "Drag the full report into the PR to attach it: $report"
+  return 0
 }
 
 
@@ -156,6 +232,13 @@ Output format rule:
     - Problem: ...
     - Fix: ...
 - Use the same bullet format for comparisons such as prior findings vs. how they were fixed.
+
+Pull request review rule:
+- The top of the report is used to submit the GitHub review. Right after the title, write exactly one of these lines:
+  - **Verdict:** ✅ APPROVE
+  - **Verdict:** ❌ REQUEST CHANGES
+- Then write a "## Synopsis" section: at most 5 short bullets that a PR author can read on their own. Cover what decided the verdict, each open blocker by ID, and any condition on the approval.
+- If the verdict is repeated later in the report, it must be the same.
 EOF
 )"
 

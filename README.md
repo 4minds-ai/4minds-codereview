@@ -9,7 +9,7 @@ AI-assisted code review using Claude Code. Generates structured, checklist-drive
 - [Codex CLI](https://developers.openai.com/codex/cli) for Codex or adversarial reviews (`codex --version`)
 - bash (macOS's bash 3.2 works) and python3 3.8 or newer (standard library only) for headless reviews
 - zsh (standard on macOS) for the `gencrclaude` shell function
-- [GitHub CLI](https://cli.github.com) (`gh`), authenticated, for posting `gencrclaude` reports to pull requests (optional)
+- [GitHub CLI](https://cli.github.com) (`gh`), authenticated, for submitting `gencrclaude` reviews to pull requests (optional)
 
 `gencr` runs the same way on macOS and Linux. It uses the CLIs' existing authentication (for example Amazon Bedrock
 configured in `~/.claude/settings.json` and `~/.codex/config.toml`); `gencr` never needs GitHub credentials locally.
@@ -100,13 +100,16 @@ standard input) and is never asked without a terminal or with `--print`.
 `gencrclaude <dev-username>` (from `dotfiles/zsh/codereview.zsh`) is the original Claude-only review: it opens an
 interactive Claude session with the original prompt and old report format, and never runs Codex or `bin/gencr`.
 
-When you exit the Claude session, it offers to post the report to the branch's open pull request:
+When you exit the Claude session, it offers to submit a review to the branch's open pull request:
 
-- Nothing is posted unless you answer `y`. Without a report or an open pull request, it says so and stops.
-- The report becomes one PR comment in a collapsible section, posted from your `gh` account. `@names` are broken up so
-  nobody is notified. The saved report is not changed.
-- GitHub CLI cannot attach Markdown files to pull requests. If a report is too long for a comment, `gencrclaude` prints
-  the file path and the PR link so you can drag the file in.
+- The report's verdict selects **Approve** or **Request changes**. The synopsis is shown first, and nothing is submitted
+  unless you answer `y`. Answer `c` to submit it as a plain comment instead, for example when an approval is conditional.
+- The review has the verdict and synopsis on top and the full report in a collapsible section, submitted from your `gh`
+  account. `@names` are broken up so nobody is notified. The saved report is not changed.
+- It can only be a comment when the report has no clear verdict, when the pull request is your own (a GitHub rule), or
+  when an approval would cover commits that were not reviewed.
+- If the report is too long for a review, only the verdict and synopsis are submitted, and `gencrclaude` prints the file
+  path so you can drag the full report in.
 
 ### Options
 
