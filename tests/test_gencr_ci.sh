@@ -617,8 +617,11 @@ fi
 
 # classify() on live PR states and events (the gate's rules), without GitHub.
 cat > "$WORK/classify.py" <<'EOF'
-import importlib.machinery, json, sys
-ci = importlib.machinery.SourceFileLoader("gencr_ci", sys.argv[1]).load_module()
+import importlib.machinery, importlib.util, json, sys
+loader = importlib.machinery.SourceFileLoader("gencr_ci", sys.argv[1])
+ci = importlib.util.module_from_spec(importlib.util.spec_from_loader("gencr_ci", loader))
+sys.modules["gencr_ci"] = ci
+loader.exec_module(ci)
 head, other = sys.argv[2], sys.argv[3]
 def pr(**changes):
     value = {"number": 7, "state": "open", "merged": False, "draft": False, "head": {"sha": head},
