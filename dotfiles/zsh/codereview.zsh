@@ -122,18 +122,26 @@ The full report is too long for a GitHub review."
   fi
   [[ -z "$too_long" ]] || echo "Note: the full report is too long for a GitHub review; only the synopsis is submitted."
 
-  local answer=""
-  if [[ "$event" == comment ]]; then
-    echo -n "Submit this review to PR #$number ($url) as COMMENT? [y/N] "
-  else
-    echo -n "Submit this review to PR #$number ($url) as ${(U)event/-/ }? [y/N, c = comment only] "
-  fi
-  read -r answer
-  case "$answer" in
-    y|Y|yes|Yes|YES) ;;
-    c|C) event=comment ;;
-    *) echo "Not posted."; return 0 ;;
-  esac
+  # Ask until the answer is valid; at a terminal only Ctrl+C leaves the prompt without one (Ctrl+D asks again).
+  # Input that is not a terminal can run out, and then nothing is posted.
+  local answer question="Submit this review to PR #$number ($url) as ${(U)event/-/ }? [Y/N"
+  [[ "$event" == comment ]] || question+=", C = comment only"
+  question+="] "
+  while true; do
+    answer=""
+    print -rn -- "$question"
+    if ! read -r answer && [[ -z "$answer" ]]; then
+      echo
+      [[ -t 0 ]] && continue
+      echo "Not posted."
+      return 0
+    fi
+    case "$answer" in
+      y|Y) break ;;
+      n|N) echo "Not posted."; return 0 ;;
+      c|C) [[ "$event" == comment ]] || { event=comment; break; } ;;
+    esac
+  done
 
   if ! print -r -- "$body" | gh pr review "$url" "--$event" --body-file -; then
     echo "Error: the review could not be submitted to $url"

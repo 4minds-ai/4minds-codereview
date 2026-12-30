@@ -150,10 +150,24 @@ check "the verdict and synopsis come before the collapsed report, and are shown 
 check "the saved report is unchanged" cmp -s "$REPORT" "$SAVED"
 check "no staleness note when the PR is at the reviewed commit" eval '! contains "$OUT" "Note: the review covered"'
 
-for answer in $'n\n' $'\n' '' $'yikes\n'; do
+asked() { printf '%s' "$OUT" | grep -oF "Submit this review to PR" | wc -l | tr -d ' '; }
+for answer in $'n\n' $'N\n' ''; do
   post "$answer"
-  check "answer $(printf '%q' "$answer") does not post" eval '[ "$STATUS" -eq 0 ] && ! posted && contains "$OUT" "Not posted."'
+  check "answer $(printf '%q' "$answer") does not post and is asked once" \
+    eval '[ "$STATUS" -eq 0 ] && ! posted && [ "$(asked)" -eq 1 ] && contains "$OUT" "Not posted."'
 done
+post $'Y\n'
+check "Y submits like y" eval '[ "$STATUS" -eq 0 ] && submitted_as request-changes && [ "$(asked)" -eq 1 ]'
+for answer in '' yikes yes no x; do
+  post "$answer"$'\ny\n'
+  check "invalid answer '$answer' asks again, then y submits" \
+    eval '[ "$STATUS" -eq 0 ] && submitted_as request-changes && [ "$(asked)" -eq 2 ] && ! contains "$OUT" "Not posted."'
+done
+post $'\nmaybe\nn\n'
+check "the prompt repeats until n, which does not post" \
+  eval '[ "$STATUS" -eq 0 ] && ! posted && [ "$(asked)" -eq 3 ] && contains "$OUT" "Not posted."'
+post $'c\nn\n' MOCK_LOGIN=author
+check "c is invalid when the review can only be a comment" eval '! posted && [ "$(asked)" -eq 2 ] && contains "$OUT" "as COMMENT? [Y/N] "'
 post $'y\n' MOCK_REPORT=
 check "no report: nothing is posted and gh is never run" \
   eval '[ "$STATUS" -eq 0 ] && [ ! -e "$MOCK_OUT/gh-calls" ] && contains "$OUT" "nothing to post"'

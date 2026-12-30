@@ -103,7 +103,8 @@ interactive Claude session with the original prompt and old report format, and n
 When you exit the Claude session, it offers to submit a review to the branch's open pull request:
 
 - The report's verdict selects **Approve** or **Request changes**. The synopsis is shown first, and nothing is submitted
-  unless you answer `y`. Answer `c` to submit it as a plain comment instead, for example when an approval is conditional.
+  unless you answer `y`; `n` declines. Answer `c` to submit it as a plain comment instead, for example when an approval is
+  conditional. Any other answer, including just Enter, asks again; Ctrl+C leaves the prompt without submitting.
 - The review has the verdict and synopsis on top and the full report in a collapsible section, submitted from your `gh`
   account. `@names` are broken up so nobody is notified. The saved report is not changed.
 - It can only be a comment when the report has no clear verdict, when the pull request is your own (a GitHub rule), or
